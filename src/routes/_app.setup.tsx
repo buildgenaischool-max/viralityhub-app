@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { SETUP_GATE_FLAG } from "@/routes/_app";
-import { useSuspenseQuery } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { ArrowLeft, ChevronDown, Info, Search, Sparkles } from "lucide-react";
 import { toast } from "sonner";
 
@@ -43,6 +43,7 @@ import {
   STARTER_PACK,
   type ContentGoalKey,
   type Platform,
+  type SetupForm,
   type SpeakingStyleKey,
 } from "@/data/setup";
 import { useSetupForm } from "@/hooks/use-setup-form";
@@ -52,6 +53,9 @@ const setupQueryOptions = {
   queryKey: ["setup"] as const,
   queryFn: () => getSetup(),
   staleTime: 60_000,
+  // Auth lives in localStorage, so the setup query can only run client-side.
+  // SSR has no bearer token and the server middleware would reject the call.
+  enabled: typeof window !== "undefined",
 };
 
 export const Route = createFileRoute("/_app/setup")({
@@ -66,8 +70,6 @@ export const Route = createFileRoute("/_app/setup")({
       { property: "og:title", content: "Setup — ViralityHub" },
     ],
   }),
-  loader: ({ context }) =>
-    context.queryClient.ensureQueryData(setupQueryOptions),
   component: SetupPage,
 });
 
@@ -89,8 +91,30 @@ const PLATFORMS: { key: Platform; label: string }[] = [
 const WEEKDAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
 
 function SetupPage() {
+  const { data, isLoading, error } = useQuery(setupQueryOptions);
+
+  if (isLoading || !data) {
+    return <SetupPageLoading message={error ? "Couldn't load your setup — retrying…" : undefined} />;
+  }
+
+  return <SetupPageInner initial={data} />;
+}
+
+function SetupPageLoading({ message }: { message?: string }) {
+  return (
+    <div className="flex min-h-screen flex-col items-center justify-center gap-3 bg-background px-6 text-center">
+      <div className="h-9 w-9 animate-spin rounded-full border-2 border-brand-pink border-t-transparent" />
+      <p className="text-sm text-ink-soft">{message ?? "Loading your setup…"}</p>
+    </div>
+  );
+}
+
+function SetupPageInner({
+  initial,
+}: {
+  initial: { form: SetupForm; hasSaved: boolean };
+}) {
   const navigate = useNavigate();
-  const { data: initial } = useSuspenseQuery(setupQueryOptions);
 
   const {
     form,

@@ -1,10 +1,11 @@
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import {
   createFileRoute,
   Outlet,
   redirect,
   useNavigate,
 } from "@tanstack/react-router";
+import { useQueryClient } from "@tanstack/react-query";
 import { SidebarProvider } from "@/components/ui/sidebar";
 import { AppSidebar } from "@/components/app/AppSidebar";
 import { AppTopBar } from "@/components/app/AppTopBar";
@@ -41,6 +42,8 @@ export const Route = createFileRoute("/_app")({
 
 function AppShell() {
   const navigate = useNavigate();
+  const queryClient = useQueryClient();
+  const lastUserIdRef = useRef<string | null>(null);
 
   // Hydration safety net: beforeLoad skips on SSR, so re-check auth on
   // mount and on sign-out events to bounce unauthed users to /login.
@@ -56,6 +59,10 @@ function AppShell() {
     });
     const { data } = supabase.auth.onAuthStateChange((event, session) => {
       if (event === "SIGNED_OUT") {
+        // Drop every user-scoped query so the next account starts clean
+        // instead of seeing the previous user's cached data flash in.
+        queryClient.clear();
+        lastUserIdRef.current = null;
         navigate({ to: "/login", replace: true });
         return;
       }
@@ -65,6 +72,15 @@ function AppShell() {
           event === "INITIAL_SESSION" ||
           event === "TOKEN_REFRESHED")
       ) {
+        // Defensive: if a different user signs in without an explicit
+        // SIGNED_OUT (e.g. reusing a session in another tab), still clear.
+        if (
+          lastUserIdRef.current &&
+          lastUserIdRef.current !== session.user.id
+        ) {
+          queryClient.clear();
+        }
+        lastUserIdRef.current = session.user.id;
         void ensureProfile();
       }
     });
@@ -72,7 +88,7 @@ function AppShell() {
       cancelled = true;
       data.subscription.unsubscribe();
     };
-  }, [navigate]);
+  }, [navigate, queryClient]);
 
   return (
     <SidebarProvider>
